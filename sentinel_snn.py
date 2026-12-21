@@ -3,6 +3,9 @@
     python sentinel_snn.py prep  --data chbmit --cache cache
     python sentinel_snn.py train --cache cache --out runs --hidden 16 --channels 18
     python sentinel_snn.py sweep --cache cache --out runs
+    python sentinel_snn.py table --out runs
+
+Progress is saved after every epoch: rerun the same command to continue.
 
 Circuit being modelled (real time, one simulation step = one 256 Hz EEG sample):
     EEG -> 0.5 Hz high-pass -> adaptive delta encoder (up/down spikes per channel)
@@ -87,7 +90,7 @@ def read_edf(path):
     return np.stack(out)
 
 
-@njit(cache=True)
+@njit
 def delta_encode(x, hp, ema, step_frac, min_scale, max_spikes):
     """Causal: only uses past samples, as the analog encoder would."""
     C, T = x.shape
@@ -365,22 +368,45 @@ def val_score(data, items, s):
 # ---------------------------------------------------------------- training
 def train_fold(a, folds, k, hidden, channels, out):
     out.mkdir(parents=True, exist_ok=True)
-    done = out / "result.json"
+    test_p, val_p = folds[k], folds[(k + 1) % len(folds)]
+    train_p = [p for i, f in enumerate(folds) if i not in (k, (k + 1) % len(folds)) for p in f]
+    settings = dict(test=test_p, val=val_p, train=train_p, channels=list(channels), hidden=hidden,
+                    **{n: getattr(a, n) for n in ("epochs", "patience", "batch", "lr", "neg_ratio",
+                                                  "pos_weight", "rate_penalty", "chips", "seed")})
+
+    def check(old):
+        diff = [n for n in settings if old.get(n) != settings[n]]
+        if diff:
+            raise SystemExit(f"{out} was made with different settings ({', '.join(diff)}). "
+                             "Use a new --out folder.")
+    done, ckpt = out / "result.json", out / "checkpoint.pt"
     if done.exists():
-        return json.loads(done.read_text())
+        res = json.loads(done.read_text())
+        check(res["settings"])
+        return res
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(a.seed + k)
     rng = np.random.default_rng(a.seed + k)
-    test_p, val_p = folds[k], folds[(k + 1) % len(folds)]
-    train_p = [p for i, f in enumerate(folds) if i not in (k, (k + 1) % len(folds)) for p in f]
     tr, va = Data(a.cache, train_p), Data(a.cache, val_p)
     model = Sentinel(channels, hidden).to(dev)
     opt = torch.optim.Adam(model.parameters(), lr=a.lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, a.epochs, a.lr * 0.05)
     light = va.grid(light=True)
-    best, wait, hard = -1, 0, []
+    best, wait, hard, start = -1, 0, [], 0
     print(f"\n[{out}] test={test_p} val={val_p}", flush=True)
-    for ep in range(a.epochs):
+    if ckpt.exists():
+        c = torch.load(ckpt, map_location="cpu", weights_only=False)
+        check(c["settings"])
+        model.load_state_dict(c["model"])
+        opt.load_state_dict(c["opt"])
+        sched.load_state_dict(c["sched"])
+        rng.bit_generator.state = c["rng"]
+        torch.set_rng_state(c["torch_rng"])
+        best, wait, hard, start = c["best"], c["wait"], c["hard"], c["epoch"]
+        print(f"  resuming after epoch {start}", flush=True)
+    for ep in range(start, a.epochs):
+        if wait >= a.patience:
+            break
         t0, tot, negs = time.time(), 0.0, []
         items = tr.sample_epoch(rng, a.neg_ratio, hard)
         for i in range(0, len(items), a.batch):
@@ -409,8 +435,14 @@ def train_fold(a, folds, k, hidden, channels, out):
         if v > best:
             best, wait = v, 0
             torch.save(model.state_dict(), out / "best.pt")
-        elif (wait := wait + 1) >= a.patience:
-            break
+        else:
+            wait += 1
+        tmp = out / "checkpoint.tmp"                     # swap in whole, never half-written
+        torch.save(dict(settings=settings, model=model.state_dict(), opt=opt.state_dict(),
+                        sched=sched.state_dict(), rng=rng.bit_generator.state,
+                        torch_rng=torch.get_rng_state(), best=best, wait=wait, hard=hard,
+                        epoch=ep + 1), tmp)
+        tmp.replace(ckpt)
 
     model.load_state_dict(torch.load(out / "best.pt", map_location=dev))
     vi = va.grid()
@@ -421,7 +453,7 @@ def train_fold(a, folds, k, hidden, channels, out):
     ti = te.grid()
     ts = score(model, te, ti)
     main = vrefs[f"{MAIN_BUDGET:.0%}"]
-    res = dict(fold=k, test=test_p, val=val_p, train=train_p, val_score=best, cost=model.cost(),
+    res = dict(fold=k, settings=settings, val_score=best, cost=model.cost(),
                channel_strength=channel_strength(model),
                val_results={n: metrics(va, vi, vs, v) for n, v in vrefs.items()},
                test_results={n: metrics(te, ti, ts, v) for n, v in vrefs.items()},
@@ -429,6 +461,7 @@ def train_fold(a, folds, k, hidden, channels, out):
                       for _ in range(a.chips)])
     export(model, vrefs, out)
     done.write_text(json.dumps(res, indent=1))
+    ckpt.unlink(missing_ok=True)
     return res
 
 
@@ -494,6 +527,29 @@ def run_config(a, folds, hidden, n_ch):
     return rs
 
 
+def table(a):
+    """Print every finished network and save the same numbers to summary.csv."""
+    rows = []
+    for d in sorted(Path(a.out).glob("c*_h*")):
+        rs = [json.loads(f.read_text()) for f in sorted(d.glob("fold*/result.json"))]
+        if not rs:
+            continue
+        summarize(rs, d.name)
+        for v in rs[0]["test_results"]:
+            ms = [r["test_results"][v] for r in rs]
+            h, n = sum(m["hours"] for m in ms), sum(m["seizures"] for m in ms)
+            c = sum(m["caught"] for m in ms)
+            rows.append([d.name, len(rs), rs[0]["cost"]["weights"], v, c, n, round(c / max(n, 1), 4),
+                         round(sum(m["false_wake_time"] * m["hours"] for m in ms) / h, 4),
+                         round(sum(m["false_alarms"] for m in ms) / h, 3)])
+    if not rows:
+        raise SystemExit(f"No finished folds in {a.out} yet")
+    with open(Path(a.out) / "summary.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["network", "folds", "weights", "vref_set_for", "caught", "seizures",
+                                  "sensitivity", "false_wake_time", "false_alarms_per_h"]] + rows)
+    print(f"\nSaved {Path(a.out) / 'summary.csv'}")
+
+
 def smallest_ok(table, tol=0.03):
     """Smallest network whose VALIDATION score is within tol of the best."""
     top = max(v for v, _, _ in table)
@@ -502,7 +558,7 @@ def smallest_ok(table, tol=0.03):
 
 def main():
     p = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("cmd", choices=["prep", "train", "sweep"])
+    p.add_argument("cmd", choices=["prep", "train", "sweep", "table"])
     p.add_argument("--data", default="chbmit")
     p.add_argument("--cache", default="cache")
     p.add_argument("--out", default="runs")
@@ -522,13 +578,15 @@ def main():
     a = p.parse_args()
     if a.cmd == "prep":
         return prep(a)
+    if a.cmd == "table":
+        return table(a)
     folds = json.loads(Path(a.folds).read_text()) if a.folds else make_folds(a.cache)
     for x, y in SAME_PERSON.items():
         if any((x in f) != (y in f) for f in folds):
             print(f"WARNING: {x} and {y} are the same person but sit in different folds")
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / "folds.json").write_text(json.dumps(folds))
-    print("device:", "cuda" if torch.cuda.is_available() else "CPU (slow)")
+    print("device:", "cuda" if torch.cuda.is_available() else "CPU")
     if a.cmd == "train":
         run_config(a, folds, a.hidden, a.channels)
         return

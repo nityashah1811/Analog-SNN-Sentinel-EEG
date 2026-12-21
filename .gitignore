@@ -1,0 +1,6 @@
+# data and outputs: too big for GitHub
+chbmit/
+cache/
+runs*/
+*.edf
+__pycache__/
