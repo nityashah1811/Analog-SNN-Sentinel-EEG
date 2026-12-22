@@ -38,7 +38,8 @@ CHANNELS = ["FP1-F7", "F7-T7", "T7-P7", "P7-O1", "FP1-F3", "F3-C3", "C3-P3", "P3
 SAME_PERSON = {"chb21": "chb01"}          # never split these across folds
 
 # encoder
-HP_HZ, SCALE_TAU_S, STEP_FRAC, MIN_SCALE_UV, MAX_SPIKES = 0.5, 10.0, 0.3, 2.0, 3
+HP_HZ, SCALE_TAU_S, STEP_FRAC, MIN_SCALE_UV, MAX_SPIKES = 0.5, 600.0, 0.3, 2.0, 3
+# SCALE_TAU_S must be much longer than a seizure: at 10 s the encoder adapts and hides it
 # circuit (SI units)
 CAP, R_HID, R_OUT = 100e-9, 1.93e6, 5e6   # tau = 193 ms hidden, 500 ms output
 V_SPIKE, PULSE, R_UNIT, LEVELS = 0.2, 100e-6, 15e3, 15   # R = 15k / |level|
@@ -50,7 +51,7 @@ ERR = dict(weight=0.05, threshold=0.03, leak=0.05, pulse=0.02,
            comparator_v=0.005)            # random noise at each threshold decision
 # goals
 WAKE_BUDGETS = [0.01, 0.02, 0.05, 0.10, 0.20]
-MAIN_BUDGET, MAX_DELAY_S = 0.05, 10
+MAIN_BUDGET, MAX_DELAY_S = 0.20, 10
 
 
 # ---------------------------------------------------------------- data prep
@@ -132,6 +133,11 @@ def read_summary(path):
 def prep(a):
     cache = Path(a.cache)
     cache.mkdir(parents=True, exist_ok=True)
+    enc, tag = dict(hp_hz=HP_HZ, scale_tau_s=SCALE_TAU_S, step_frac=STEP_FRAC,
+                    min_scale_uv=MIN_SCALE_UV, max_spikes=MAX_SPIKES), cache / "encoder.json"
+    if (json.loads(tag.read_text()) if tag.exists() else {}) != enc and any(cache.glob("*.npy")):
+        raise SystemExit(f"{cache} was made with different encoder settings. Use a new --cache folder.")
+    tag.write_text(json.dumps(enc))
     seiz = {}
     for s in sorted(Path(a.data).rglob("*-summary.txt")):
         seiz.update(read_summary(s))

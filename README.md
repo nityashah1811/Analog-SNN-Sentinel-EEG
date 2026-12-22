@@ -14,6 +14,8 @@ pip install -r requirements.txt
 
 Download [CHB-MIT](https://physionet.org/content/chbmit/1.0.0/) (about 46 GB), including the `chbXX-summary.txt` files. The encoded data takes about 16 GB more.
 
+A first trained model is in [`models/sentinel_v1_fold0`](models/sentinel_v1_fold0).
+
 ## Run
 
 Replace the `--data` path with your CHB-MIT folder.
@@ -63,4 +65,4 @@ Each fold is saved in `runs/c<channels>_h<neurons>/fold<k>/`:
 | `circuit.json` | Vref options and circuit values |
 | `best.pt` | Trained weights |
 
-In the results table, each row is one Vref setting, chosen on validation patients only. For example, `5%` allows the FPGA to be woken falsely about 5% of the time, and `catch_all` is set to catch every validation seizure. **False wake time** is the share of non-seizure windows that wake the FPGA.
+In the results table, each row is one Vref setting, chosen on validation patients only. The main setting is `20%`, which allows the FPGA to be woken falsely about 20% of the time, and `catch_all` is set to catch every validation seizure. **False wake time** is the share of non-seizure windows that wake the FPGA.

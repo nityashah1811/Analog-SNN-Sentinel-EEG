@@ -1,0 +1,23 @@
+device: CPU
+
+[runs_10min\c18_h16\fold0] test=['chb12', 'chb18', 'chb02', 'chb22'] val=['chb15', 'chb20', 'chb05', 'chb07']
+  ep  1 loss 0.895 | val sens @1/2/5/10% wake 0.58/0.83/0.92/0.97 AUPRC 0.073 | spikes/step 0.068 | 103s
+  ep  2 loss 0.960 | val sens @1/2/5/10% wake 0.72/0.78/0.94/1.00 AUPRC 0.118 | spikes/step 0.073 | 96s
+  ep  3 loss 0.782 | val sens @1/2/5/10% wake 0.67/0.78/0.92/1.00 AUPRC 0.145 | spikes/step 0.061 | 90s
+  ep  4 loss 0.781 | val sens @1/2/5/10% wake 0.58/0.86/0.94/0.97 AUPRC 0.123 | spikes/step 0.056 | 100s
+  ep  5 loss 0.743 | val sens @1/2/5/10% wake 0.58/0.75/0.94/0.97 AUPRC 0.079 | spikes/step 0.055 | 102s
+  ep  6 loss 0.813 | val sens @1/2/5/10% wake 0.42/0.67/0.86/1.00 AUPRC 0.144 | spikes/step 0.044 | 99s
+  ep  7 loss 0.789 | val sens @1/2/5/10% wake 0.44/0.72/0.92/1.00 AUPRC 0.193 | spikes/step 0.038 | 100s
+  ep  8 loss 0.768 | val sens @1/2/5/10% wake 0.50/0.78/0.89/0.97 AUPRC 0.207 | spikes/step 0.032 | 89s
+  ep  9 loss 0.687 | val sens @1/2/5/10% wake 0.47/0.67/0.89/0.92 AUPRC 0.164 | spikes/step 0.027 | 89s
+  ep 10 loss 0.698 | val sens @1/2/5/10% wake 0.44/0.75/0.92/0.97 AUPRC 0.198 | spikes/step 0.034 | 91s
+
+=== c18_h16: 18 channels, 16 neurons, 592 weights, ~537 resistors, 1 fold(s), TEST ===
+ Vref set for    caught   sens  false wake time  false/h  median delay  <=10 s
+           1%     14/39  35.9%            0.52%     2.32          24 s      8%
+           2%     17/39  43.6%            1.06%     3.96          24 s      8%
+           5%     25/39  64.1%            2.60%     7.16          24 s     13%
+          10%     27/39  69.2%            5.22%     9.55          15 s     23%
+          20%     35/39  89.7%           11.23%    11.48           9 s     51%
+    catch_all     27/39  69.2%            4.42%     9.10          18 s     21%
+with circuit errors at 5%: sens 58.5% mean, 38.5% worst of 5 simulated chips
