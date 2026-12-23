@@ -1,0 +1,16 @@
+Version 4
+SymbolType BLOCK
+RECTANGLE Normal 80 48 -80 -48
+WINDOW 0 0 -56 Bottom 2
+PIN -80 -16 LEFT 8
+PINATTR PinName P
+PINATTR SpiceOrder 1
+PIN -80 16 LEFT 8
+PINATTR PinName N
+PINATTR SpiceOrder 2
+PIN 80 -16 RIGHT 8
+PINATTR PinName spike
+PINATTR SpiceOrder 3
+PIN 80 16 RIGHT 8
+PINATTR PinName membrane
+PINATTR SpiceOrder 4

@@ -1,0 +1,13 @@
+Version 4
+SymbolType BLOCK
+RECTANGLE Normal 96 48 -96 -48
+WINDOW 0 0 -56 Bottom 2
+PIN -96 0 LEFT 8
+PINATTR PinName out
+PINATTR SpiceOrder 1
+PIN 96 -16 RIGHT 8
+PINATTR PinName vref
+PINATTR SpiceOrder 2
+PIN 96 16 RIGHT 8
+PINATTR PinName wake
+PINATTR SpiceOrder 3
